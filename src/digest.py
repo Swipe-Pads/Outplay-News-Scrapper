@@ -66,9 +66,9 @@ Structure (match it exactly):
 2. Group items into these <h2> sections, in this order, OMITTING any section that would be empty:
    - 🔥 Play this week — content that is live NOW (launches, seasons, collabs, events players can jump into)
    - ⏰ Mark your calendar — dated things players of specific games must act on (shutdowns, deadlines, limited-time endings)
-   - 🕹️ Coming soon & worth your money — BOTH games RELEASED in the past 7 days ("out now") AND upcoming releases, pre-registrations, betas. List the out-now releases FIRST, then the coming-soon items.
+   - 🕹️ Coming soon & worth your money — BOTH games RELEASED in the past 7 days ("out now") AND upcoming releases, pre-registrations, betas. List the out-now releases FIRST, then the coming-soon items. Tag every <li> here with data-status="out-now" or data-status="coming-soon". Only NEW GAMES belong here — crossovers, collabs and seasons of existing games go to "Play this week".
    - 🏆 What to watch — esports, tournaments, streams, big broadcasts
-   - 💸 Deals worth grabbing — mobile game sales, discounts, price drops, limited-time free games. Prefer items marked [DEAL]. Always include the price when known (e.g. "$4.99 → free", "60% off"). Only real, current deals — omit this section entirely if there are none.
+   - 💸 Deals worth grabbing — mobile game sales, discounts, price drops, limited-time free games. Prefer items marked [DEAL]. EVERY item is ONE specific game with a CONFIRMED price from the notes: sale price → regular price (e.g. "$1.99 → $4.99"), the discount percentage, the store (App Store / Google Play) and the end date when known. No roundup items ("several premium games on sale including X, Y, Z") — split them into separate games with their own prices, or drop them. Drop any deal whose price you cannot confirm. Order: biggest discount on the most popular game FIRST (that first item is the featured deal). Tag every <li> here with data-game="Exact Game Name". Only real, current deals — omit this section entirely if none qualify.
    - ⚠️ Don't get burned — scams, fake apps, broken purchases, warnings
 3. Each section is a <ul> of <li> items. Each <li>: starts with a <strong>punchy hook</strong>, then 1-2 punchy sentences a player cares about (what/when/why act), and ends with an <a href="...">source link</a> using the item's URL. Use the source name or a short action phrase as link text.
 4. Tone: energetic, direct, player-to-player. Short sentences. Concrete dates and names. No corporate speak, no hype filler.
@@ -237,6 +237,13 @@ def generate_digest(
         articles = articles + deal_articles
 
     html = compose_digest_html(articles)
+
+    # Featured deal artwork (editorial rule 2026-10-09); never blocks the digest
+    try:
+        from src.artwork import add_deal_artwork
+        html = add_deal_artwork(html)
+    except Exception as e:  # noqa: BLE001 — artwork is optional
+        logger.warning(f"Deal artwork step skipped: {e}")
 
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)

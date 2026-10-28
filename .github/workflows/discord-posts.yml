@@ -1,0 +1,99 @@
+name: Discord posts
+
+# Posts the two digest sections to the Swipe Pads Discord
+# (#new-releases <- "Coming soon & worth your money", #game-deals <- "Deals worth grabbing").
+# Manual only for now: two clean supervised weeks first, then this step moves into
+# the "Weekly digest" workflow right after the Shopify publish (plan 2026-10-28).
+# Default is a dry run that prints both posts and the gate verdict; nothing is sent.
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Preview only (print posts + gate verdict, send nothing)'
+        type: boolean
+        default: true
+      channel:
+        description: 'Which channel(s)'
+        type: choice
+        options: [both, new-releases, game-deals]
+        default: both
+      article_id:
+        description: 'Shopify article id to replay (empty = latest published digest)'
+        required: false
+        default: ''
+      force:
+        description: 'Ignore the 5-day freshness gate and the already-posted log'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: discord-posts
+  cancel-in-progress: false
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Restore posted log (scraper-data branch)
+        run: |
+          mkdir -p data logs
+          if git fetch origin scraper-data 2>/dev/null; then
+            git show FETCH_HEAD:discord_posted.json > data/discord_posted.json && echo "discord_posted.json restored" || echo "Branch exists but no discord_posted.json yet"
+          else
+            echo "No scraper-data branch yet - starting fresh"
+          fi
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Build posts and run the gate
+        env:
+          SHOPIFY_STORE_DOMAIN: dkajsi-0s.myshopify.com
+          SHOPIFY_CLIENT_ID: ${{ secrets.SHOPIFY_CLIENT_ID }}
+          SHOPIFY_CLIENT_SECRET: ${{ secrets.SHOPIFY_CLIENT_SECRET }}
+          SHOPIFY_BLOG_ID: '126947590478'
+          DISCORD_WEBHOOK_NEW_RELEASES: ${{ secrets.DISCORD_WEBHOOK_NEW_RELEASES }}
+          DISCORD_WEBHOOK_GAME_DEALS: ${{ secrets.DISCORD_WEBHOOK_GAME_DEALS }}
+          DATABASE_PATH: data/articles.db
+          LOG_LEVEL: INFO
+        run: |
+          ARGS=""
+          [ "${{ inputs.dry_run }}" = "true" ] || ARGS="$ARGS --send"
+          [ "${{ inputs.channel }}" = "both" ] || ARGS="$ARGS --channel ${{ inputs.channel }}"
+          [ -z "${{ inputs.article_id }}" ] || ARGS="$ARGS --article-id ${{ inputs.article_id }}"
+          [ "${{ inputs.force }}" = "true" ] && ARGS="$ARGS --force"
+          echo "python -m src.discord_post $ARGS"
+          python -m src.discord_post $ARGS
+
+      - name: Persist posted log (scraper-data branch)
+        if: always() && inputs.dry_run == false
+        run: |
+          [ -f data/discord_posted.json ] || { echo "No discord_posted.json to persist"; exit 0; }
+          git config user.name "swipepads-digest-bot"
+          git config user.email "actions@users.noreply.github.com"
+          if git fetch origin scraper-data 2>/dev/null; then
+            git worktree add /tmp/dbranch FETCH_HEAD
+          else
+            git worktree add --detach /tmp/dbranch
+            (cd /tmp/dbranch && git checkout --orphan scraper-data && git rm -rf --quiet . 2>/dev/null || true)
+          fi
+          cp data/discord_posted.json /tmp/dbranch/discord_posted.json
+          cd /tmp/dbranch
+          git add discord_posted.json
+          if git commit -m "discord posted log $(date -u +%Y-%m-%dT%H:%MZ)"; then
+            git push origin HEAD:scraper-data
+          else
+            echo "discord_posted.json unchanged - nothing to push"
+          fi

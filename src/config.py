@@ -78,6 +78,12 @@ class Config:
     UNSUBSCRIBE_BASE_URL = os.getenv('UNSUBSCRIBE_BASE_URL', '')
     UNSUB_SECRET = os.getenv('UNSUB_SECRET', '')
 
+    # Discord weekly posts (src/discord_post.py): webhook per channel
+    DISCORD_WEBHOOK_NEW_RELEASES = os.getenv('DISCORD_WEBHOOK_NEW_RELEASES', '')
+    DISCORD_WEBHOOK_GAME_DEALS = os.getenv('DISCORD_WEBHOOK_GAME_DEALS', '')
+    # Public URL of the digest blog (links in Discord posts)
+    DIGEST_BLOG_URL_BASE = os.getenv('DIGEST_BLOG_URL_BASE', 'https://swipepads.com/blogs/mobile-gaming-news')
+
     # Newsletter inbox (news.outplay.game -> newsletter-inbox Worker -> KV)
     NEWSLETTER_KV_NAMESPACE_ID = os.getenv('NEWSLETTER_KV_NAMESPACE_ID', '')
     NEWSLETTER_SINCE_DAYS = float(os.getenv('NEWSLETTER_SINCE_DAYS', '8'))
