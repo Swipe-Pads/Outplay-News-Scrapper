@@ -114,7 +114,9 @@ class Item:
 
     def markdown(self) -> str:
         hook = self.hook.strip().rstrip(':').strip()
-        return f'**{hook}:** {self.body}'.strip()
+        # the colon may sit outside <strong> ("<strong>Hook</strong>: body") -> drop it from the body
+        body = re.sub(r'^\s*[:–—-]\s*', '', self.body)
+        return f'**{hook}:** {body}'.strip()
 
 
 @dataclass
