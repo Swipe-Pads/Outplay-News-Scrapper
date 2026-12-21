@@ -71,3 +71,6 @@ htmlcov/
 
 .semgrep-results/
 semgrep-results/
+
+# Working plans (planning-with-files)
+.planning/

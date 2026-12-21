@@ -68,15 +68,18 @@ Structure (match it exactly):
    - ⏰ Mark your calendar — dated things players of specific games must act on (shutdowns, deadlines, limited-time endings)
    - 🕹️ Coming soon & worth your money — BOTH games RELEASED in the past 7 days ("out now") AND upcoming releases, pre-registrations, betas. List the out-now releases FIRST, then the coming-soon items. Tag every <li> here with data-status="out-now" or data-status="coming-soon". Only NEW GAMES belong here — crossovers, collabs and seasons of existing games go to "Play this week".
    - 🏆 What to watch — esports, tournaments, streams, big broadcasts
-   - 💸 Deals worth grabbing — mobile game sales, discounts, price drops, limited-time free games. Prefer items marked [DEAL]. EVERY item is ONE specific game with a CONFIRMED price from the notes: sale price → regular price (e.g. "$1.99 → $4.99"), the discount percentage, the store (App Store / Google Play) and the end date when known. No roundup items ("several premium games on sale including X, Y, Z") — split them into separate games with their own prices, or drop them. Drop any deal whose price you cannot confirm. Order: biggest discount on the most popular game FIRST (that first item is the featured deal). Tag every <li> here with data-game="Exact Game Name". Only real, current deals — omit this section entirely if none qualify.
+   - 💸 Deals worth grabbing — built ONLY from the VERIFIED DEALS list below, never from the news items. Pick 5-8 GAMES (skip non-game apps) players are most likely to want: well-known or well-reviewed titles first, EDITOR PICK lines are a good signal, the newest sightings are the most likely to still be live. Each <li>: data-game="<the game name exactly as written in the list>", the game, the sale price → regular price copied exactly (e.g. "$2 → $10"), the discount, the store, and link the store URL from the list. Order: the strongest deal FIRST (it becomes the featured deal). Promo/redeem codes and in-game events are NOT deals — they go to "Play this week". If the VERIFIED DEALS list says none, omit this section.
    - ⚠️ Don't get burned — scams, fake apps, broken purchases, warnings
 3. Each section is a <ul> of <li> items. Each <li>: starts with a <strong>punchy hook</strong>, then 1-2 punchy sentences a player cares about (what/when/why act), and ends with an <a href="...">source link</a> using the item's URL. Use the source name or a short action phrase as link text.
 4. Tone: energetic, direct, player-to-player. Short sentences. Concrete dates and names. No corporate speak, no hype filler.
 5. Skip items with no player value (pure industry/business news). Merge duplicate stories into one item (link the best source).
 6. End the post with exactly this line: {closing_line}
 
-News items (title | source | date | url | notes; [DEAL] marks sale/discount candidates):
+News items (title | source | date | url | notes; [DEAL] marks sale/discount news — never use these for the Deals section):
 {items}
+
+VERIFIED DEALS (game | store | sale price (regular price, discount) | store url | when and where seen):
+{deals}
 
 Reply with ONLY the HTML fragment. No markdown fences, no commentary."""
 
@@ -151,14 +154,16 @@ def _strip_markdown_fences(text: str) -> str:
     return text.strip()
 
 
-def compose_digest_html(articles: List[dict]) -> str:
-    """Have Claude compose the digest HTML from scored articles."""
+def compose_digest_html(articles: List[dict], deals: list = None) -> str:
+    """Have the model compose the digest HTML from scored articles and verified deals."""
     from src.summarizer import get_client, cost_tracker
+    from src.deals import format_deals_for_prompt
 
     client = get_client()
     prompt = DIGEST_PROMPT.format(
         closing_line=CLOSING_LINE,
         items=_format_items(articles),
+        deals=format_deals_for_prompt(deals or []),
     )
 
     logger.info(f"Composing digest from {len(articles)} articles...")
@@ -228,15 +233,19 @@ def generate_digest(
             "Run a scrape first (pipeline --all)."
         )
 
-    # Add deal candidates (sales/discounts/free promos) missed by top-N scoring
-    deal_articles = find_deal_articles(
-        since_days, db_path, exclude_urls={a.get('url') for a in articles}
-    )
-    if deal_articles:
-        logger.info(f"Including {len(deal_articles)} deal candidate(s) for 💸 section")
-        articles = articles + deal_articles
+    # Verified deals with parsed prices (2026-12-21). Replaces the old keyword
+    # pull-in of deal *articles*, whose prices were lost in 400-char summaries.
+    from src.deals import collect_deals, enforce_verified_deals
+    deals = collect_deals(since_days)
 
-    html = compose_digest_html(articles)
+    html = compose_digest_html(articles, deals)
+
+    # Hard gate: a Deals item survives only if it matches a parsed deal + price
+    html = enforce_verified_deals(html, deals)
+
+    # Guide of the week (hand-written article tagged `guide`); never blocks
+    from src.guides import add_guide_section
+    html = add_guide_section(html, CLOSING_LINE, since_days)
 
     # Featured deal artwork (editorial rule 2026-10-09); never blocks the digest
     try:

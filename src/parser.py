@@ -83,20 +83,44 @@ def parse_article_metadata(html: str = None, soup: BeautifulSoup = None, json_ld
     return metadata
 
 
+THIN_CONTENT_CHARS = 300
+MIN_FALLBACK_CHARS = 200
+
+
 def parse_article_content(html: str = None, soup: BeautifulSoup = None) -> str:
     """
-    Extract main article content (paragraphs) from HTML.
+    Extract main article content.
 
-    Args:
-        html: Article HTML content (used if soup not provided)
-        soup: Pre-parsed BeautifulSoup object
-
-    Returns:
-        Article content as clean text
+    Site-specific selectors first (they skip ads and short captions); when they
+    find nothing or only a few lines, fall back to trafilatura's main-text
+    extraction (tables included) — the same extractor the Sowa research agent
+    uses. Never raises.
     """
     if soup is None:
         soup = BeautifulSoup(html, 'lxml')
+    content = _selector_content(soup)
+    if len(content) >= THIN_CONTENT_CHARS:
+        return content
+    try:
+        import trafilatura
+        extracted = trafilatura.extract(
+            html if html is not None else str(soup),
+            include_tables=True, include_comments=False, favor_precision=True,
+        ) or ''
+    except Exception:  # noqa: BLE001 — extraction is best effort
+        extracted = ''
+    extracted = extracted.strip()
+    # a title or a cookie line alone is not an article
+    if len(extracted) >= MIN_FALLBACK_CHARS and len(extracted) > len(content):
+        return extracted
+    return content
 
+
+def _selector_content(soup: BeautifulSoup) -> str:
+    """
+    Extract main article content (paragraphs) via known content containers.
+    Returns clean text, or "" when no container is found.
+    """
     content_selectors = [
         {'class': re.compile('body-copy|article-body|entry-content|post-content', re.I)},
         {'class': 'article'},
@@ -206,7 +230,7 @@ def extract_full_article(html: str, url: str) -> Dict[str, Optional[str]]:
     json_ld = _parse_json_ld(soup)
 
     metadata = parse_article_metadata(soup=soup, json_ld=json_ld)
-    content = parse_article_content(soup=soup)
+    content = parse_article_content(html=html, soup=soup)
     image_url = parse_article_image(soup=soup, json_ld=json_ld)
 
     return {

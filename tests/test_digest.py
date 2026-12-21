@@ -36,6 +36,14 @@ def _make_mock_response(text, input_tokens=500, output_tokens=800):
     return response
 
 
+@pytest.fixture(autouse=True)
+def no_network_extras():
+    """generate_digest must not hit 9to5Toys/Reddit/Shopify in unit tests."""
+    with patch('src.deals.collect_deals', return_value=[]) as deals, \
+         patch('src.guides.fetch_latest_guide', return_value=None):
+        yield deals
+
+
 @pytest.fixture
 def temp_db(tmp_path):
     db_path = tmp_path / "test.db"
@@ -264,25 +272,31 @@ class TestDealDetection:
         assert '[DEAL]' not in lines[1]
 
     @patch('src.summarizer.get_client')
-    def test_generate_digest_pulls_in_deal_articles(self, mock_get_client, temp_db, tmp_path):
-        """Deal articles outside the top-N selection still reach the prompt."""
+    def test_generate_digest_uses_verified_deals_and_gate(self, mock_get_client, temp_db, tmp_path, no_network_extras):
+        """Verified deals reach the prompt; an unverified Deals item is removed by the gate."""
+        from src.deals import Deal
+        no_network_extras.return_value = [Deal('LIMBO', '$0.50', '$5', 'Google Play',
+                                               'https://play.google.com/store/apps/details?id=x',
+                                               '9to5Toys', 'https://9to5toys.com/p', '2026-12-21')]
+        html = (SAMPLE_HTML.replace(CLOSING_LINE, '')
+                + '<h2>💸 Deals worth grabbing</h2><ul>'
+                  '<li data-game="LIMBO"><strong>LIMBO</strong> $0.50 → $5</li>'
+                  '<li data-game="Made Up"><strong>Made Up</strong> $1 → $9</li></ul>\n'
+                + CLOSING_LINE)
         mock_client = MagicMock()
-        mock_client.messages.create.return_value = _make_mock_response(SAMPLE_HTML)
+        mock_client.messages.create.return_value = _make_mock_response(html)
         mock_get_client.return_value = mock_client
-
         _insert_scored_articles(temp_db, count=2)
-        # Unscored deal article — would never make the top-N cut
-        database.insert_article({
-            'url': 'https://example.com/hidden-deal',
-            'title': 'Hidden gem is free for a limited time',
-            'content': 'Premium game gone free', 'date': datetime.now(timezone.utc).isoformat(),
-        }, temp_db)
 
-        generate_digest(since_days=7, db_path=temp_db, output_dir=tmp_path / "d")
+        path = generate_digest(since_days=7, db_path=temp_db, output_dir=tmp_path / "d")
 
         prompt = mock_client.messages.create.call_args[1]['messages'][0]['content']
-        assert 'Hidden gem is free for a limited time' in prompt
-        assert '[DEAL]' in prompt
+        assert 'VERIFIED DEALS' in prompt
+        assert 'LIMBO | Google Play | $0.50 (regular $5, -90%)' in prompt
+        out = path.read_text(encoding='utf-8')
+        assert 'LIMBO' in out
+        assert 'Made Up' not in out
+        assert CLOSING_LINE in out
 
 
 # === compose_excerpt (summary_html) ===
